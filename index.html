@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1216">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Alarmă auto</title>
+<style>
+ :root{--bg:#0f1216;--card:#171b21;--mut:#8b93a1;--fg:#e8ecf1;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444;--amb:#f59e0b;--line:#2a2f37}
+ *{box-sizing:border-box}
+ body{margin:0;font-family:system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+ header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;background:var(--bg);z-index:5}
+ h1{font-size:15px;margin:0;font-weight:600}
+ button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer}
+ button.sec{background:#2a2f37} button.ok{background:var(--ok)} button.bad{background:var(--bad)}
+ button:disabled{opacity:.4;cursor:not-allowed}
+ .dot{width:11px;height:11px;border-radius:50%;background:var(--bad)} .dot.on{background:var(--ok)} .dot.re{background:var(--amb);animation:pu 1s infinite}
+ @keyframes pu{50%{opacity:.3}}
+ .wrap{max-width:920px;margin:0 auto;padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+ .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+ .card.full{grid-column:1/3}
+ .lbl{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+ .big{font-size:38px;font-weight:700;font-variant-numeric:tabular-nums}
+ .status{display:flex;align-items:center;justify-content:center;gap:12px;font-size:30px;font-weight:700;height:96px;border-radius:10px;background:#1b2027;color:var(--mut);border:1px solid var(--line)}
+ .status.dez{background:#231a08;color:var(--amb);border-color:#3d2e0d}
+ .status.arm{background:#14251a;color:var(--ok);border-color:#1f3d2a}
+ .status.alarm{background:#2a1416;color:var(--bad);border-color:#4a1e22;animation:bl .6s steps(1) infinite}
+ @keyframes bl{50%{background:#3a1a1d}}
+ .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+ .bar{height:14px;background:#0c0f13;border-radius:7px;overflow:hidden;margin-top:8px}
+ .bar>i{display:block;height:100%;background:var(--ok);width:0%} .bar.alarm>i{background:var(--bad)}
+ .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-top:4px}
+ table{width:100%;border-collapse:collapse;font-size:14px}
+ td{padding:6px 0;border-bottom:1px solid var(--line)} td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+ a{color:var(--acc)} canvas{width:100%;height:140px;display:block}
+ input[type=range]{width:100%} .thv{font-variant-numeric:tabular-nums;font-weight:600}
+ .badge{font-size:11px;padding:2px 8px;border-radius:20px;background:#2a2f37;color:var(--mut)}
+ .badge.sim{background:#231a08;color:var(--amb)} .badge.on{background:#14251a;color:var(--ok)} .badge.err{background:#2a1416;color:var(--bad)}
+ label.sw{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+ input[type=text],input[type=password]{background:#0c0f13;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px;font-size:13px;width:160px}
+ .alerts{display:flex;flex-direction:column;gap:8px;max-height:230px;overflow:auto}
+ .al{background:#0c0f13;border:1px solid var(--line);border-left:3px solid var(--bad);border-radius:8px;padding:8px 10px;font-size:13px;word-break:break-word}
+ .al .t{color:var(--mut);font-size:11px;margin-right:6px}
+ .empty{color:var(--mut);font-size:13px}
+ .hint{color:var(--mut);font-size:13px;padding:0 16px 18px;max-width:920px;margin:0 auto;line-height:1.6}
+ .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a2f37;color:var(--fg);padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:10}
+ .toast.show{opacity:1}
+ @media(max-width:640px){.wrap{grid-template-columns:1fr}.card.full{grid-column:1}.status{font-size:26px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="dot" id="dot"></div>
+ <h1>Alarmă auto</h1>
+ <span class="badge" id="bgAuth" style="display:none">PIN ?</span>
+ <div style="flex:1"></div>
+ <button id="bBle">Conectează BLE</button>
+ <button id="bUsb" class="sec">USB</button>
+ <button id="bOff" class="sec" style="display:none">Deconectează</button>
+</header>
+
+<div class="wrap">
+ <div class="card full">
+   <div class="lbl">Stare sistem</div>
+   <div class="status" id="status">NECONECTAT</div>
+   <div class="row">
+     <button id="bArm" class="ok" disabled>Armează</button>
+     <button id="bDis" class="sec" disabled>Dezarmează</button>
+     <button id="bClr" class="bad" disabled>Oprește alarma</button>
+     <span style="flex:1"></span>
+     <span class="badge" id="bgAuto">prezență: off</span>
+   </div>
+ </div>
+
+ <div class="card">
+   <div class="lbl">Accelerație totală |a|</div>
+   <div class="big"><span id="mag">--</span> g</div>
+   <div class="bar" id="magbar"><i></i></div>
+   <div class="axis"><span>0</span><span id="thlbl">prag 1.30 g</span><span>3 g</span></div>
+ </div>
+
+ <div class="card">
+   <div class="lbl">Sensibilitate (prag mișcare)</div>
+   <input type="range" id="thr" min="1.05" max="2.5" step="0.05" value="1.30">
+   <div style="margin-top:6px">prag = <span class="thv" id="thrv">1.30</span> g
+     <span style="color:var(--mut)">(mai mic = mai sensibil)</span></div>
+ </div>
+
+ <div class="card full">
+   <div class="lbl">Control</div>
+   <div class="row">
+     <label class="sw"><input type="checkbox" id="autoTog"> Mod prezență (auto-arm când pleci)</label>
+     <label class="sw"><input type="checkbox" id="sndTog" checked> Sunet + vibrație la alarmă</label>
+   </div>
+   <div class="row">
+     <label class="sw"><input type="checkbox" id="simTog"> Simulează GPS</label>
+     <input type="text" id="simCoords" value="46.7712,23.6236" title="lat,lon">
+     <button id="bTest" class="sec">Test alertă (SMS simulat)</button>
+   </div>
+ </div>
+
+ <div class="card full">
+   <div class="lbl">Setări (cer PIN corect)</div>
+   <div class="row">
+     PIN: <input type="password" id="pin" maxlength="8" style="width:90px">
+     <button id="bAuth" class="sec">Autentifică</button>
+     <span style="width:14px"></span>
+     Nr. telefon SMS: <input type="text" id="phone" placeholder="+40712345678">
+     <button id="bPhone" class="sec">Salvează</button>
+   </div>
+   <div class="row">
+     PIN nou: <input type="password" id="newpin" maxlength="8" placeholder="4-8 cifre" style="width:110px">
+     <button id="bNewPin" class="sec">Schimbă PIN</button>
+   </div>
+ </div>
+
+ <div class="card full">
+   <div class="lbl">Grafic |a| în timp</div>
+   <canvas id="chart" width="880" height="140"></canvas>
+ </div>
+
+ <div class="card">
+   <div class="lbl">Axe (g)</div>
+   <table>
+     <tr><td>X</td><td id="ax">--</td></tr>
+     <tr><td>Y</td><td id="ay">--</td></tr>
+     <tr><td>Z</td><td id="az">--</td></tr>
+     <tr><td>Mișcare</td><td id="mot">--</td></tr>
+   </table>
+ </div>
+
+ <div class="card">
+   <div class="lbl">GPS <span class="badge sim" id="bgSim" style="display:none">SIMULAT</span></div>
+   <table>
+     <tr><td>Fix</td><td id="fix">--</td></tr>
+     <tr><td>Sateliți</td><td id="sats">--</td></tr>
+     <tr><td>Latitudine</td><td id="lat">--</td></tr>
+     <tr><td>Longitudine</td><td id="lon">--</td></tr>
+   </table>
+   <div id="maplink" style="margin-top:10px"></div>
+ </div>
+
+ <div class="card full">
+   <div class="lbl">Alerte „trimise" (SMS) <button id="bClrAl" class="sec" style="float:right;padding:4px 10px;font-size:12px">Șterge istoricul</button></div>
+   <div class="alerts" id="alerts"></div>
+ </div>
+</div>
+<div class="hint" id="hint">Android: Chrome → „Conectează BLE" → <b>AlarmaAuto</b>. iPhone: browserul <b>Bluefy</b> (gratuit) → aceeași adresă. La conectare aplicația trimite PIN-ul automat (implicit 1234).</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const SVC='6f000001-b5a3-f393-e0a9-e50e24dcca9e';
+const TX ='6f000002-b5a3-f393-e0a9-e50e24dcca9e';
+const RX ='6f000003-b5a3-f393-e0a9-e50e24dcca9e';
+const STATE=['DEZARMAT','ARMAT','ALARMĂ']; const CLS=['dez','arm','alarm'];
+let rxc=null, serialWriter=null, bleDevice=null, manualOff=false, reconTimer=null;
+let thr=1.30, lastMode=-1, audio=null;
+const hist=[]; const MAXH=180;
+
+// ---------- persistenta locala ----------
+$('pin').value = localStorage.getItem('alarma_pin') || '1234';
+let alerts = JSON.parse(localStorage.getItem('alarma_alerts')||'[]');
+function saveAlerts(){ localStorage.setItem('alarma_alerts', JSON.stringify(alerts.slice(0,50))); }
+function renderAlerts(){
+  const c=$('alerts'); c.innerHTML='';
+  if(!alerts.length){ c.innerHTML='<div class="empty">Nicio alertă încă. Armează și mișcă placa, sau apasă „Test alertă".</div>'; return; }
+  for(const a of alerts){
+    const d=document.createElement('div'); d.className='al';
+    const html=a.msg.replace(/(https?:\/\/[^\s]+)/,'<a href="$1" target="_blank">$1</a>');
+    d.innerHTML='<span class="t">'+a.t+(a.to?' → '+a.to:'')+'</span><br>'+html;
+    c.appendChild(d);
+  }
+}
+renderAlerts();
+$('bClrAl').onclick=()=>{ alerts=[]; saveAlerts(); renderAlerts(); };
+
+// ---------- toast ----------
+let toastT=null;
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2500); }
+
+// ---------- sunet + vibratie ----------
+function initAudio(){ if(!audio){ try{ audio=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } }
+function alarmSound(){
+  if(!$('sndTog').checked) return;
+  if(navigator.vibrate) navigator.vibrate([300,120,300,120,500]);
+  if(!audio) return;
+  const t0=audio.currentTime;
+  for(let i=0;i<4;i++){
+    const o=audio.createOscillator(), g=audio.createGain();
+    o.type='square'; o.frequency.value= i%2 ? 660 : 880;
+    g.gain.setValueAtTime(0.18, t0+i*0.28); g.gain.setValueAtTime(0.0001, t0+i*0.28+0.22);
+    o.connect(g); g.connect(audio.destination);
+    o.start(t0+i*0.28); o.stop(t0+i*0.28+0.24);
+  }
+}
+
+// ---------- BLE cu reconectare automata ----------
+$('bBle').onclick=async()=>{
+  if(!navigator.bluetooth){ toast('Browserul nu are Web Bluetooth (Android: Chrome, iPhone: Bluefy)'); return; }
+  initAudio();
+  try{
+    bleDevice=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+    bleDevice.addEventListener('gattserverdisconnected',onBleDrop);
+    manualOff=false;
+    await bleConnect();
+  }catch(e){ toast('BLE: '+e.message); }
+};
+async function bleConnect(){
+  const srv=await bleDevice.gatt.connect();
+  const svc=await srv.getPrimaryService(SVC);
+  const txc=await svc.getCharacteristic(TX);
+  rxc=await svc.getCharacteristic(RX);
+  await txc.startNotifications();
+  txc.addEventListener('characteristicvaluechanged',e=>handleLine(new TextDecoder().decode(e.target.value)));
+  onConn('BLE');
+  setTimeout(()=>send('AUTH:'+$('pin').value),300);   // autentificare automata
+}
+function onBleDrop(){
+  rxc=null; onDisc();
+  if(manualOff||!bleDevice) return;
+  $('dot').className='dot re'; $('status').textContent='RECONECTARE...';
+  reconTimer=setInterval(async()=>{
+    try{ await bleConnect(); clearInterval(reconTimer); reconTimer=null; toast('Reconectat'); }
+    catch(e){}
+  },4000);
+}
+$('bOff').onclick=()=>{
+  manualOff=true;
+  if(reconTimer){clearInterval(reconTimer);reconTimer=null;}
+  if(bleDevice&&bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+  onDisc();
+};
+
+// ---------- USB Serial ----------
+$('bUsb').onclick=async()=>{
+  if(!navigator.serial){ toast('Fără Web Serial — folosește Chrome/Edge pe laptop'); return; }
+  initAudio();
+  try{
+    const port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});
+    serialWriter=port.writable.getWriter();
+    onConn('USB'); readSerial(port);
+  }catch(e){ toast('USB: '+e.message); }
+};
+async function readSerial(port){
+  const dec=new TextDecoderStream();
+  port.readable.pipeTo(dec.writable).catch(()=>{});
+  const rd=dec.readable.getReader(); let buf='';
+  for(;;){ let r; try{r=await rd.read();}catch(e){break;} if(r.done)break;
+    buf+=r.value; let i; while((i=buf.indexOf('\n'))>=0){ handleLine(buf.slice(0,i)); buf=buf.slice(i+1); } }
+}
+
+// ---------- unified ----------
+function send(cmd){
+  if(rxc) rxc.writeValue(new TextEncoder().encode(cmd)).catch(()=>{});
+  if(serialWriter) serialWriter.write(new TextEncoder().encode(cmd+'\n')).catch(()=>{});
+}
+function onConn(kind){
+  $('dot').className='dot on';
+  $('bArm').disabled=$('bDis').disabled=$('bClr').disabled=false;
+  $('bOff').style.display='inline-block';
+  toast('Conectat prin '+kind);
+}
+function onDisc(){
+  $('dot').className='dot';
+  $('status').textContent='DECONECTAT'; $('status').className='status';
+  $('bArm').disabled=$('bDis').disabled=$('bClr').disabled=true;
+  $('bOff').style.display='none';
+  $('bgAuth').style.display='none';
+}
+
+$('bArm').onclick=()=>send('ARM');
+$('bDis').onclick=()=>send('DISARM');
+$('bClr').onclick=()=>send('CLEAR');
+$('bTest').onclick=()=>send('TESTSMS');
+$('bAuth').onclick=()=>{ localStorage.setItem('alarma_pin',$('pin').value); send('AUTH:'+$('pin').value); };
+$('bPhone').onclick=()=>{ const p=$('phone').value.trim(); if(p) send('PHONE:'+p); };
+$('bNewPin').onclick=()=>{
+  const np=$('newpin').value.trim();
+  if(!/^\d{4,8}$/.test(np)){ toast('PIN nou: 4-8 cifre'); return; }
+  send('NEWPIN:'+np);
+  $('pin').value=np; localStorage.setItem('alarma_pin',np); $('newpin').value='';
+};
+$('thr').oninput=e=>{ $('thrv').textContent=(+e.target.value).toFixed(2); };
+$('thr').onchange=e=>{ send('THR:'+(+e.target.value).toFixed(2)); };
+$('autoTog').onchange=e=>{ send('AUTO:'+(e.target.checked?1:0)); };
+$('simTog').onchange=e=>{ send(e.target.checked ? 'SIMGPS:'+$('simCoords').value.trim() : 'SIMGPS:0'); };
+
+// ---------- parse ----------
+function handleLine(l){
+  l=l.trim();
+  if(l.startsWith('#S,')) parseState(l);
+  else if(l.startsWith('#SMS,')){
+    const i1=l.indexOf(','), i2=l.indexOf(',',i1+1);
+    const to=l.slice(i1+1,i2), msg=l.slice(i2+1);
+    alerts.unshift({t:new Date().toLocaleString('ro-RO'),to,msg});
+    saveAlerts(); renderAlerts();
+  }
+  else if(l==='#OK,auth'){ const b=$('bgAuth'); b.style.display='inline-block'; b.textContent='PIN OK'; b.className='badge on'; }
+  else if(l==='#ERR,auth'){ const b=$('bgAuth'); b.style.display='inline-block'; b.textContent='PIN GREȘIT'; b.className='badge err'; toast('PIN greșit — comenzile sensibile sunt blocate'); }
+  else if(l==='#OK,phone'){ toast('Număr salvat'); }
+  else if(l==='#OK,pin'){ toast('PIN schimbat'); }
+  else if(l.startsWith('#ERR,')){ toast('Eroare: '+l.slice(5)); }
+}
+function parseState(l){
+  const p=l.split(',');
+  const mode=+p[1], ax=+p[2],ay=+p[3],az=+p[4],mag=+p[5],mot=+p[6];
+  const fix=+p[7], lat=+p[8], lon=+p[9], sats=p[10]; thr=+p[11];
+  const auto=+p[12]||0, sim=+p[13]||0;
+
+  if(mode===2 && lastMode!==2 && lastMode!==-1) alarmSound();
+  lastMode=mode;
+
+  const st=$('status'); st.textContent=STATE[mode]||'?'; st.className='status '+(CLS[mode]||'');
+  $('mag').textContent=mag.toFixed(2);
+  $('ax').textContent=ax.toFixed(2); $('ay').textContent=ay.toFixed(2); $('az').textContent=az.toFixed(2);
+  $('mot').textContent=mot?'DA':'nu';
+  const bar=$('magbar'); bar.querySelector('i').style.width=(Math.min(mag/3,1)*100)+'%';
+  bar.classList.toggle('alarm',mag>=thr);
+  $('thlbl').textContent='prag '+thr.toFixed(2)+' g';
+  if(document.activeElement!==$('thr')){ $('thr').value=thr; $('thrv').textContent=thr.toFixed(2); }
+
+  const bA=$('bgAuto'); bA.textContent='prezență: '+(auto?'ON':'off'); bA.className='badge'+(auto?' on':'');
+  if(document.activeElement!==$('autoTog')) $('autoTog').checked=!!auto;
+  if(document.activeElement!==$('simTog'))  $('simTog').checked=!!sim;
+  $('bgSim').style.display=sim?'inline-block':'none';
+
+  $('fix').textContent=fix?'DA':'căutare...'; $('sats').textContent=sats;
+  if(fix){ const la=lat.toFixed(6),lo=lon.toFixed(6);
+    $('lat').textContent=la; $('lon').textContent=lo;
+    $('maplink').innerHTML='<a href="https://maps.google.com/?q='+la+','+lo+'" target="_blank">Deschide în Google Maps</a>'; }
+  else { $('lat').textContent='--'; $('lon').textContent='--'; $('maplink').innerHTML=''; }
+
+  hist.push(mag); if(hist.length>MAXH)hist.shift(); draw();
+}
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+const ctx=$('chart').getContext('2d'); const W=880,H=140;
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  const yThr=H-Math.min(thr/3,1)*H;
+  ctx.strokeStyle='#ef4444'; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(0,yThr); ctx.lineTo(W,yThr); ctx.stroke(); ctx.setLineDash([]);
+  ctx.strokeStyle='#3b82f6'; ctx.lineWidth=2; ctx.beginPath();
+  hist.forEach((v,i)=>{ const x=i/(MAXH-1)*W, y=H-Math.min(v/3,1)*H; i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.stroke();
+}
+</script>
+</body>
+</html>
